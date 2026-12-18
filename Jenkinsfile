@@ -6,41 +6,35 @@ pipeline {
         disableConcurrentBuilds()
     }
 
-    environment {
-        IMAGE_NAME = "django-task-api:${BUILD_NUMBER}"
-    }
-
     stages {
-        stage('Test') {
+        stage('Check Docker') {
             steps {
-                bat '''
-                    if not exist .venv-ci\\Scripts\\python.exe py -3 -m venv .venv-ci
-                    .venv-ci\\Scripts\\python.exe -m pip install --upgrade pip
-                    .venv-ci\\Scripts\\python.exe -m pip install -r requirements.txt bandit pip-audit
-                    .venv-ci\\Scripts\\python.exe manage.py check
-                    .venv-ci\\Scripts\\python.exe manage.py test process_api -v 2
-                '''
+                bat 'docker version'
             }
         }
 
-        stage('Source and dependency scan') {
+        stage('Test and source scan') {
             steps {
                 bat '''
-                    .venv-ci\\Scripts\\python.exe -m bandit -ll -r config process_api
-                    .venv-ci\\Scripts\\python.exe -m pip_audit -r requirements.txt
+                    docker run --rm -v "%WORKSPACE%:/src" -w /src python:3.12-slim sh -c "python -m pip install --no-cache-dir -r requirements.txt bandit pip-audit && python manage.py check && python manage.py test process_api -v 2 && python -m bandit -ll -r config process_api && python -m pip_audit -r requirements.txt"
                 '''
             }
         }
 
         stage('Build image') {
             steps {
-                bat 'docker build -t %IMAGE_NAME% .'
+                bat 'docker build -t django-task-api:%BUILD_NUMBER% .'
             }
         }
 
         stage('Scan image') {
             steps {
-                bat 'trivy image --exit-code 1 --severity HIGH,CRITICAL %IMAGE_NAME%'
+                bat '''
+                    docker save -o image-to-scan.tar django-task-api:%BUILD_NUMBER%
+                    docker run --rm -v "%WORKSPACE%:/work" aquasec/trivy:0.77.0 image --input /work/image-to-scan.tar --exit-code 1 --severity HIGH,CRITICAL
+                    if errorlevel 1 exit /b 1
+                    del /q image-to-scan.tar
+                '''
             }
         }
 
@@ -55,11 +49,5 @@ pipeline {
                 echo 'Approval granted. Add the AWS deployment command here.'
             }
         }
-    }
-}
-stage('Check Python') {
-    steps {
-        bat 'where py'
-        bat 'py -3 --version'
     }
 }
