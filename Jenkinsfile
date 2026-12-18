@@ -38,16 +38,4 @@ pipeline {
             }
         }
 
-        stage('Deployment approval') {
-            steps {
-                input message: "Approve deployment for build ${env.BUILD_NUMBER}?", ok: 'Approve'
-            }
-        }
-
-        stage('Deployment handoff') {
-            steps {
-                echo 'Approval granted. Add the AWS deployment command here.'
-            }
-        }
-    }
-}
+    
