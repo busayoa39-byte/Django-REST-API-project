@@ -13,36 +13,46 @@ pipeline {
     stages {
         stage('Test') {
             steps {
-                sh '''
-                    python3 -m venv .venv-ci
-                    . .venv-ci/bin/activate
-                    python -m pip install --upgrade pip
-                    pip install -r requirements.txt
-                    python manage.py check
-                    python manage.py test process_api -v 2
+                bat '''
+                    if not exist .venv-ci\\Scripts\\python.exe py -3 -m venv .venv-ci
+                    .venv-ci\\Scripts\\python.exe -m pip install --upgrade pip
+                    .venv-ci\\Scripts\\python.exe -m pip install -r requirements.txt bandit pip-audit
+                    .venv-ci\\Scripts\\python.exe manage.py check
+                    .venv-ci\\Scripts\\python.exe manage.py test process_api -v 2
+                '''
+            }
+        }
+
+        stage('Source and dependency scan') {
+            steps {
+                bat '''
+                    .venv-ci\\Scripts\\python.exe -m bandit -ll -r config process_api
+                    .venv-ci\\Scripts\\python.exe -m pip_audit -r requirements.txt
                 '''
             }
         }
 
         stage('Build image') {
             steps {
-                sh 'docker build --tag "$IMAGE_NAME" .'
+                bat 'docker build -t %IMAGE_NAME% .'
+            }
+        }
+
+        stage('Scan image') {
+            steps {
+                bat 'trivy image --exit-code 1 --severity HIGH,CRITICAL %IMAGE_NAME%'
             }
         }
 
         stage('Deployment approval') {
-            when { branch 'main' }
             steps {
-                timeout(time: 30, unit: 'MINUTES') {
-                    input message: "Approve deployment of ${IMAGE_NAME}?", ok: 'Approve deployment'
-                }
+                input message: "Approve deployment for build ${env.BUILD_NUMBER}?", ok: 'Approve'
             }
         }
 
         stage('Deployment handoff') {
-            when { branch 'main' }
             steps {
-                echo 'Approval granted. Connect the deployment command for your ECS service here.'
+                echo 'Approval granted. Add the AWS deployment command here.'
             }
         }
     }
